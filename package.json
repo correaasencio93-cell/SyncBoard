@@ -6,9 +6,12 @@
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
-    "test": "node --test"
+    "test": "node --test",
+    "check:remote": "node scripts/remote-check.js"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "rxjs": "^7.8.1",
     "ws": "^8.18.0"

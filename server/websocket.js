@@ -61,7 +61,7 @@ const createConnection = (ws, onJoined) => {
   return conn;
 };
 
-export const attachWebSocket = (server, { handlers = {}, ...options } = {}) => {
+export const attachWebSocket = (server, { handlers = {}, logger = console, ...options } = {}) => {
   const config = { ...WS_DEFAULTS, ...options };
   const h = { ...defaultHandlers, ...handlers };
   const connections = new Map(); // ws → conn
@@ -74,7 +74,7 @@ export const attachWebSocket = (server, { handlers = {}, ...options } = {}) => {
     try {
       fn(conn, ...args);
     } catch (err) {
-      console.error(`[ws] error en handler (${conn.id}):`, err);
+      logger.error(`[ws] error en handler (${conn.id}):`, err);
       conn.send(errorMessage('INTERNAL_ERROR', 'Error interno del servidor'));
     }
   };
@@ -122,7 +122,7 @@ export const attachWebSocket = (server, { handlers = {}, ...options } = {}) => {
 
     ws.on('pong', () => { conn.isAlive = true; });
     ws.on('message', (data, isBinary) => handleMessage(conn, data, isBinary));
-    ws.on('error', (err) => console.error(`[ws] error de socket (${conn.id}):`, err.message));
+    ws.on('error', (err) => logger.error(`[ws] error de socket (${conn.id}):`, err.message));
     ws.on('close', () => {
       clearTimeout(conn.joinTimer);
       connections.delete(ws);

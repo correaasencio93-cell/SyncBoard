@@ -26,7 +26,12 @@ const handlers = {
 
 before(async () => {
   server = http.createServer();
-  ws = attachWebSocket(server, { handlers, joinTimeoutMs: 300, heartbeatMs: 60_000 });
+  // logger silencioso: los errores de estas pruebas son provocados a propósito
+  const errors = [];
+  ws = attachWebSocket(server, {
+    handlers, joinTimeoutMs: 300, heartbeatMs: 60_000,
+    logger: { error: (...args) => errors.push(args) },
+  });
   await new Promise((r) => server.listen(0, r));
   url = `ws://127.0.0.1:${server.address().port}/ws`;
 });

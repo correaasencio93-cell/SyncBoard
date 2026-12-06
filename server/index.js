@@ -1,12 +1,13 @@
 // server/index.js
 // Punto de entrada del servidor (periferia imperativa).
 // Sirve los archivos estáticos del cliente y del core por HTTP,
-// expone GET /metrics y, en el paso 3, montará el WebSocket en /ws.
+// expone GET /metrics y monta el WebSocket en /ws (websocket.js).
 
 import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { attachWebSocket } from './websocket.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -114,15 +115,21 @@ export const createHttpServer = ({
   });
 };
 
-export const start = ({ port = DEFAULTS.port, ...options } = {}) => {
-  const server = createHttpServer(options);
+export const start = ({ port = DEFAULTS.port, handlers, ...options } = {}) => {
+  let ws = null;
+  const server = createHttpServer({
+    ...options,
+    getMetrics: () => ({ websocket: ws?.getStats() ?? null }),
+  });
 
-  // Paso 3: aquí se montará el WebSocket → attachWebSocket(server)
+  // WebSocket en /ws, mismo origen que la página (paso 4: handlers de rooms.js)
+  ws = attachWebSocket(server, { handlers });
 
-  const shutdown = () => {
+  const shutdown = async () => {
     console.log('\nCerrando servidor...');
-    server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 3000).unref();
+    await ws.close();
+    server.close(() => process.exit(0));
   };
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);

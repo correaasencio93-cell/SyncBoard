@@ -1,0 +1,16 @@
+{
+  "name": "syncboard",
+  "version": "1.0.0",
+  "description": "Lienzo colaborativo en tiempo real - Programación Funcional UPSE",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test tests/"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "rxjs": "^7.8.1",
+    "ws": "^8.18.0"
+  }
+}

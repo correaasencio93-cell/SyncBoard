@@ -44,10 +44,11 @@ export const resolveStaticPath = (urlPath, { clientDir, coreDir }) => {
     : [clientDir, decoded];
 
   const rel = relative === '' || relative === '/' ? 'index.html' : relative.replace(/^\/+/, '');
-  const file = resolve(base, rel);
+  const root = resolve(base); // normaliza la carpeta (en Windows: C:\...)
+  const file = resolve(root, rel);
 
   // Evita salir de la carpeta permitida (por ejemplo, /../package.json)
-  if (file !== base && !file.startsWith(base + sep)) return { status: 403 };
+  if (file !== root && !file.startsWith(root + sep)) return { status: 403 };
   return { file };
 };
 

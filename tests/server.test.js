@@ -5,7 +5,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createHttpServer, resolveStaticPath } from '../server/index.js';
 
 let dir, server, baseUrl;
@@ -71,10 +71,12 @@ test('métodos distintos de GET/HEAD → 405', async () => {
 });
 
 test('resolveStaticPath bloquea salir de la carpeta (path traversal)', () => {
-  const dirs = { clientDir: '/app/client', coreDir: '/app/core' };
+  // join + resolve producen rutas válidas tanto en Windows como en Linux/Mac
+  const app = resolve(tmpdir(), 'app');
+  const dirs = { clientDir: join(app, 'client'), coreDir: join(app, 'core') };
   assert.deepEqual(resolveStaticPath('/%2e%2e/secreto.txt', dirs), { status: 403 });
   assert.deepEqual(resolveStaticPath('/core/%2e%2e/package.json', dirs), { status: 403 });
   assert.deepEqual(resolveStaticPath('/%E0%A4%A', dirs), { status: 400 });
-  assert.deepEqual(resolveStaticPath('/', dirs), { file: '/app/client/index.html' });
-  assert.deepEqual(resolveStaticPath('/core/state.js', dirs), { file: '/app/core/state.js' });
+  assert.deepEqual(resolveStaticPath('/', dirs), { file: join(app, 'client', 'index.html') });
+  assert.deepEqual(resolveStaticPath('/core/state.js', dirs), { file: join(app, 'core', 'state.js') });
 });

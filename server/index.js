@@ -8,6 +8,9 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { attachWebSocket } from './websocket.js';
+import { createRoomManager } from './rooms.js';
+import { createMetrics, createSubscriptionTracker } from './events.js';
+import * as domain from './domain.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -115,27 +118,49 @@ export const createHttpServer = ({
   });
 };
 
-export const start = ({ port = DEFAULTS.port, handlers, ...options } = {}) => {
+// Arma la aplicación completa sin ponerla a escuchar (las pruebas la usan así)
+export const createApp = ({ domainImpl = domain, wsOptions = {}, roomOptions = {}, ...options } = {}) => {
+  const metrics = createMetrics();
+  const tracker = createSubscriptionTracker();
+  const rooms = createRoomManager({ domain: domainImpl, metrics, tracker, ...roomOptions });
+
   let ws = null;
   const server = createHttpServer({
     ...options,
-    getMetrics: () => ({ websocket: ws?.getStats() ?? null }),
+    getMetrics: () => ({
+      rooms: rooms.getStats(),
+      websocket: ws?.getStats() ?? null,
+      operations: metrics.snapshot(),
+    }),
   });
 
-  // WebSocket en /ws, mismo origen que la página (paso 4: handlers de rooms.js)
-  ws = attachWebSocket(server, { handlers });
+  // WebSocket en /ws, mismo origen que la página; los handlers son los de rooms.js
+  ws = attachWebSocket(server, { handlers: rooms.handlers, ...wsOptions });
+
+  const close = async () => {
+    rooms.destroyAll();   // completa los Subject y cancela las suscripciones
+    await ws.close();     // cierra los sockets
+    await new Promise((resolve) => server.close(() => resolve()));
+  };
+
+  return { server, ws, rooms, metrics, tracker, close };
+};
+
+export const start = ({ port = DEFAULTS.port, ...options } = {}) => {
+  const app = createApp(options);
 
   const shutdown = async () => {
     console.log('\nCerrando servidor...');
     setTimeout(() => process.exit(0), 3000).unref();
-    await ws.close();
-    server.close(() => process.exit(0));
+    await app.close();
+    console.log(`Suscripciones activas al cerrar: ${app.tracker.active}`);
+    process.exit(0);
   };
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
 
-  server.listen(port, () => console.log(`SyncBoard escuchando en http://localhost:${port}`));
-  return server;
+  app.server.listen(port, () => console.log(`SyncBoard escuchando en http://localhost:${port}`));
+  return app;
 };
 
 // Solo arranca si se ejecuta directamente (npm start), no al importarlo en las pruebas.

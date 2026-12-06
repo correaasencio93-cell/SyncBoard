@@ -14,6 +14,11 @@
 // El stub NO valida todas las reglas del dominio (tipos, tamaños, colores,
 // límites del lienzo, campos por tipo): eso es responsabilidad de core/.
 
+// Las pruebas de contrato saltan las reglas de validación que el stub no
+// implementa. Al reemplazar este archivo por core/, IS_STUB deja de existir
+// y esas pruebas se ejecutan contra el código real.
+export const IS_STUB = true;
+
 export const MAX_HISTORY = 100;
 export const MAX_PROCESSED_OPS = 5000;
 

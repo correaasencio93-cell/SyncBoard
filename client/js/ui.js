@@ -60,6 +60,7 @@ export const createUi = (doc = document) => {
     w: $('w'),
     h: $('h'),
     text: $('text'),
+    saveText: $('save-text'),
     del: $('delete'),
     toasts: $('toasts'),
     tools: [...doc.querySelectorAll('[data-tool]')],
@@ -130,8 +131,9 @@ export const createUi = (doc = document) => {
       const shape = element.type !== 'connector';
       for (const control of [refs.w, refs.h, refs.text, refs.del, refs.color]) control.disabled = !canEdit;
       refs.text.hidden = !shape || element.type === 'connector';
+      refs.saveText.hidden = refs.text.hidden;
       refs.w.disabled = refs.h.disabled = !canEdit || !shape;
-      refs.text.disabled = !canEdit || !shape;
+      refs.text.disabled = refs.saveText.disabled = !canEdit || !shape;
     },
 
     bindStart({ onCreate, onJoin, onRetry }) {
@@ -155,7 +157,8 @@ export const createUi = (doc = document) => {
       const sizeChanged = () => onSize(Number(refs.w.value), Number(refs.h.value));
       refs.w.addEventListener('change', sizeChanged);
       refs.h.addEventListener('change', sizeChanged);
-      refs.text.addEventListener('change', () => onText(refs.text.value));
+      // Guardado explícito: no se confirma el texto al perder el foco (al deseleccionar se perdería)
+      refs.saveText.addEventListener('click', () => onText(refs.text.value));
       refs.del.addEventListener('click', onDelete);
     },
     bindRoomActions({ onCopy, onLeave }) {

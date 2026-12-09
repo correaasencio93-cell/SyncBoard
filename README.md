@@ -267,24 +267,6 @@ Métricas en vivo: `http://localhost:3000/metrics`, con salas, conexiones, opera
 
 ---
 
-## Uso del túnel (Cloudflare Tunnel)
-
-Un integrante ejecuta el servidor y comparte una dirección pública temporal:
-
-```bash
-# Terminal 1: servidor
-npm start
-
-# Terminal 2: túnel (instalación en Windows: winget install --id Cloudflare.cloudflared)
-cloudflared tunnel --url http://localhost:3000
-```
-
-`cloudflared` muestra una dirección `https://<palabras>.trycloudflare.com`. Todos abren esa dirección desde sus propios dispositivos y entran a la misma sala. La página usa HTTPS y el WebSocket usa **WSS** automáticamente, porque se sirven desde el mismo origen.
-
-Seguridad: se usan solo datos ficticios, el servidor valida todos los mensajes y códigos de sala, la dirección del túnel no se publica y **el túnel se cierra con Ctrl+C al terminar las pruebas**.
-
----
-
 ## Resultados de las pruebas
 
 ### Pruebas automatizadas: 85/85

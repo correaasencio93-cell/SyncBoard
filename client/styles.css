@@ -58,7 +58,7 @@ button.small { padding: 4px 10px; font-size: 12px; }
 button.tool { width: 100%; text-align: left; }
 button.tool.active { border-color: var(--accent); background: rgba(124, 92, 255, .18); }
 
-input, textarea {
+input, textarea, select {
   font: inherit;
   color: var(--text);
   background: var(--bg);
@@ -157,6 +157,10 @@ input:disabled, textarea:disabled { opacity: .5; }
 .el-note { border-radius: 4px; }
 .el-rect { border-radius: 6px; }
 .el-ellipse { border-radius: 50%; display: flex; align-items: center; justify-content: center; text-align: center; }
+/* Trazo libre: un <svg> sin fondo ni borde. Solo la línea recibe el puntero; el área de clic es el trazo más un margen */
+.el-stroke { padding: 0; border: none; box-shadow: none; background: none; overflow: visible; pointer-events: none; cursor: grab; }
+.el-stroke .stroke-hit { pointer-events: stroke; stroke: transparent; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.el-stroke .stroke-line { pointer-events: none; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .el.selected { outline: 2px solid #fff; outline-offset: 3px; }
 .el.pending { outline: 2px dashed var(--accent); outline-offset: 3px; opacity: .85; }
 .el.unconfirmed { outline-color: var(--error); }

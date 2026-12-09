@@ -19,6 +19,7 @@ import {
 } from './socket.js';
 import { createOp, updateOp, moveOp, deleteOp, newElementId, newRequestId, buildShape } from './operations.js';
 import { createCanvas } from './canvas.js';
+import { buildStroke } from './drawing.js';
 import { createPresence } from './presence.js';
 import { createUi, messageFor } from './ui.js';
 
@@ -106,6 +107,15 @@ const createElement = ({ tool: kind, x, y, color }) => {
   render();
 };
 
+// Un trazo del lápiz se guarda como un único elemento con todos sus puntos (una sola operación)
+const drawStroke = ({ points, color, strokeWidth }) => {
+  if (!client.joined) return ui.toast('No estás conectado: no se puede guardar el trazo.', 'error');
+  const built = buildStroke({ points, color, strokeWidth });
+  if (!built.ok) return ui.toast(built.message, 'error');
+  submit(createOp(newElementId(), built.element, sync.state.version));
+  render();
+};
+
 const moveElement = ({ id, x, y }) => {
   if (!getElement(sync.state, id)) return;
   const op = moveOp(id, x, y, sync.state.version);
@@ -130,6 +140,7 @@ const onIntent = (intent) => {
     case 'create': return createElement(intent);
     case 'select': selectedId = intent.id; return render();
     case 'move': return moveElement(intent);
+    case 'draw': return drawStroke(intent);
     case 'cursor': client.sendCursor(intent.x, intent.y); return undefined;
     default: return undefined;
   }
@@ -159,6 +170,10 @@ function render() {
     selectedId,
     pendingIds: new Set(sync.pending.map((p) => p.elementId)),
     unconfirmedIds: new Set(sync.pending.filter((p) => p.unconfirmed).map((p) => p.elementId)),
+    // Trazos aún no confirmados por el servidor: se pintan como pendientes en la capa de elementos
+    pendingCreates: sync.pending
+      .filter((p) => p.type === 'create' && p.payload?.element?.type === 'stroke')
+      .map((p) => ({ id: p.elementId, element: p.payload.element, unconfirmed: !!p.unconfirmed })),
     canEdit: client.joined,
   });
   presence.renderCursors(cursors, users, myUserId);
@@ -296,6 +311,7 @@ const canvas = createCanvas({
   onIntent,
   getTool: () => tool,
   getColor: () => ui.colorValue(),
+  getStrokeWidth: () => ui.strokeWidthValue(),
 });
 
 ui.bindStart({

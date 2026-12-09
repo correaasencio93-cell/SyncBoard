@@ -7,6 +7,7 @@
 import { listElements } from '/core/state.js';
 import { LIMITS } from '/core/validation.js';
 import { fitInCanvas } from './operations.js';
+import { clampToCanvas, MIN_POINT_DISTANCE } from './drawing.js';
 
 const { width: W, height: H } = LIMITS.canvas;
 const DRAG_THRESHOLD = 3;  // unidades lógicas: menos que esto es un clic
@@ -21,12 +22,14 @@ export const textColorFor = (hex) => {
   return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#111827' : '#F8FAFC';
 };
 
-export const createCanvas = ({ viewport, world, onIntent, getTool, getColor }) => {
+export const createCanvas = ({ viewport, world, onIntent, getTool, getColor, getStrokeWidth }) => {
   const elementLayer = world.querySelector('.elements');
   const linkLayer = world.querySelector('.links');
 
-  let view = null;   // último render: { state, previews, selectedId, pendingIds, unconfirmedIds, canEdit }
-  let drag = null;   // { id, startX, startY, origX, origY, x, y, moved }
+  // Último render: { state, previews, selectedId, pendingIds, unconfirmedIds, pendingCreates, canEdit }
+  let view = null;
+  let drag = null;    // { id, startX, startY, origX, origY, x, y, moved }
+  let stroke = null;  // trazo en curso del lápiz: { pointerId, points, color, strokeWidth, node }
   let lastCursorAt = 0;
 
   // Pantalla → lógico. getBoundingClientRect ya incluye el escalado y el desplazamiento.
@@ -72,6 +75,45 @@ export const createCanvas = ({ viewport, world, onIntent, getTool, getColor }) =
     return node;
   };
 
+  // Lista de puntos para el atributo `points` de una polilínea SVG
+  const pointsAttribute = (points) => points.map(([x, y]) => `${x},${y}`).join(' ');
+
+  // Trazo libre: un <svg> de la misma caja del elemento. Solo el trazo recibe el puntero,
+  // a través de una línea de acierto más ancha que el trazo visible.
+  const polyline = (points, className, width, color) => {
+    const line = document.createElementNS(SVG_NS, 'polyline');
+    line.setAttribute('class', className);
+    line.setAttribute('points', points);
+    line.setAttribute('stroke-width', String(width));
+    if (color) line.setAttribute('stroke', color);
+    return line;
+  };
+
+  const strokeNode = (el, pos, { pending = false, unconfirmed = false } = {}) => {
+    const node = document.createElementNS(SVG_NS, 'svg');
+    const classes = ['el', 'el-stroke'];
+    if (el.id === view.selectedId) classes.push('selected');
+    if (pending) classes.push('pending');
+    if (unconfirmed) classes.push('unconfirmed');
+    node.setAttribute('class', classes.join(' '));
+    node.setAttribute('viewBox', `0 0 ${el.width} ${el.height}`);
+    node.setAttribute('width', String(el.width));
+    node.setAttribute('height', String(el.height));
+    node.dataset.id = el.id;
+    Object.assign(node.style, {
+      left: `${pos.x}px`,
+      top: `${pos.y}px`,
+      width: `${el.width}px`,
+      height: `${el.height}px`,
+    });
+    const points = pointsAttribute(el.points);
+    node.append(
+      polyline(points, 'stroke-hit', Math.max(el.strokeWidth, 12)),
+      polyline(points, 'stroke-line', el.strokeWidth, el.color),
+    );
+    return node;
+  };
+
   const paint = () => {
     if (!view) return;
     const elements = listElements(view.state);
@@ -80,8 +122,17 @@ export const createCanvas = ({ viewport, world, onIntent, getTool, getColor }) =
     const nodes = shapes.map((el) => {
       const pos = positionOf(el);
       centers.set(el.id, { x: pos.x + el.width / 2, y: pos.y + el.height / 2 });
+      if (el.type === 'stroke') {
+        return strokeNode(el, pos, { pending: view.pendingIds.has(el.id), unconfirmed: view.unconfirmedIds.has(el.id) });
+      }
       return shapeNode(el, pos);
     });
+    // Trazos con operación pendiente: se muestran como pendientes, no como estado confirmado
+    const known = new Set(elements.map((el) => el.id));
+    for (const { id, element, unconfirmed } of view.pendingCreates ?? []) {
+      if (known.has(id)) continue;
+      nodes.push(strokeNode({ ...element, id }, { x: element.x, y: element.y }, { pending: true, unconfirmed }));
+    }
     elementLayer.replaceChildren(...nodes);
 
     // Conectores: una línea entre los centros de sus extremos (no son seleccionables)
@@ -100,7 +151,8 @@ export const createCanvas = ({ viewport, world, onIntent, getTool, getColor }) =
       line.setAttribute('stroke-linecap', 'round');
       lines.push(line);
     }
-    linkLayer.replaceChildren(...lines);
+    // El trazo en curso del lápiz (si lo hay) vive en la capa de enlaces, en coordenadas del mundo
+    linkLayer.replaceChildren(...lines, ...(stroke ? [stroke.node] : []));
   };
 
   const elementAt = (target) => target.closest?.('.el')?.dataset.id ?? null;
@@ -110,6 +162,26 @@ export const createCanvas = ({ viewport, world, onIntent, getTool, getColor }) =
     const p = toLogical(e.clientX, e.clientY);
     const id = elementAt(e.target);
     const tool = getTool();
+
+    if (tool === 'pen') {
+      // El lápiz dibuja también sobre elementos existentes; no selecciona ni arrastra
+      if (!view.canEdit) return;
+      viewport.setPointerCapture?.(e.pointerId);
+      const color = getColor();
+      const strokeWidth = getStrokeWidth();
+      const node = document.createElementNS(SVG_NS, 'polyline');
+      node.setAttribute('class', 'stroke-draft');
+      node.setAttribute('fill', 'none');
+      node.setAttribute('stroke', color);
+      node.setAttribute('stroke-width', String(strokeWidth));
+      node.setAttribute('stroke-linecap', 'round');
+      node.setAttribute('stroke-linejoin', 'round');
+      const start = clampToCanvas(p);
+      stroke = { pointerId: e.pointerId, points: [[start.x, start.y]], color, strokeWidth, node };
+      node.setAttribute('points', pointsAttribute(stroke.points));
+      paint();
+      return;
+    }
 
     if (id) {
       if (tool !== 'select') return; // con una herramienta de creación, un clic sobre un elemento no hace nada
@@ -137,6 +209,16 @@ export const createCanvas = ({ viewport, world, onIntent, getTool, getColor }) =
       lastCursorAt = now;
       onIntent({ type: 'cursor', x: p.x, y: p.y });
     }
+    if (stroke) {
+      if (e.pointerId !== stroke.pointerId) return;
+      const q = clampToCanvas(p);
+      const last = stroke.points[stroke.points.length - 1];
+      if (Math.hypot(q.x - last[0], q.y - last[1]) >= MIN_POINT_DISTANCE) {
+        stroke.points.push([q.x, q.y]);
+        stroke.node.setAttribute('points', pointsAttribute(stroke.points));
+      }
+      return;
+    }
     if (!drag) return;
 
     const dx = p.x - drag.startX;
@@ -162,10 +244,34 @@ export const createCanvas = ({ viewport, world, onIntent, getTool, getColor }) =
     paint();
   };
 
+  // Termina el trazo en curso: se envía una sola intención con todos sus puntos.
+  // Si el gesto se cancela (pointercancel), el trazo se descarta sin guardarse.
+  const finishStroke = (e, cancelled) => {
+    if (e.pointerId !== stroke.pointerId) return;
+    const done = stroke;
+    stroke = null;
+    paint();
+    if (!cancelled) {
+      // buildStroke recibe puntos { x, y } en coordenadas lógicas
+      const points = done.points.map(([x, y]) => ({ x, y }));
+      onIntent({ type: 'draw', points, color: done.color, strokeWidth: done.strokeWidth });
+    }
+  };
+
+  const onPointerUp = (e) => {
+    if (stroke) finishStroke(e, false);
+    else endDrag();
+  };
+
+  const onPointerCancel = (e) => {
+    if (stroke) finishStroke(e, true);
+    else endDrag();
+  };
+
   viewport.addEventListener('pointerdown', onPointerDown);
   viewport.addEventListener('pointermove', onPointerMove);
-  viewport.addEventListener('pointerup', endDrag);
-  viewport.addEventListener('pointercancel', endDrag);
+  viewport.addEventListener('pointerup', onPointerUp);
+  viewport.addEventListener('pointercancel', onPointerCancel);
 
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fit).observe(viewport);
   else window.addEventListener('resize', fit);

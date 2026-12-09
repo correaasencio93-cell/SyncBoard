@@ -28,6 +28,8 @@ const EDITABLE_FIELDS = Object.freeze({
   rect: Object.freeze(['color', 'text', 'width', 'height']),
   ellipse: Object.freeze(['color', 'text', 'width', 'height']),
   connector: Object.freeze(['color', 'fromId', 'toId']),
+  // Un trazo solo cambia de color: su forma (puntos y grosor) es inmutable
+  stroke: Object.freeze(['color']),
 });
 
 // Envoltorio común: forma de la operación, opId, tipo conocido
@@ -176,6 +178,17 @@ const buildElement = (op, meta, version) => {
   const p = op.payload.element;
   const base = { id: op.elementId, type: p.type, color: p.color, createdBy: meta.author.userId, version };
   if (p.type === 'connector') return { ...base, fromId: p.fromId, toId: p.toId };
+  if (p.type === 'stroke') {
+    return {
+      ...base,
+      x: p.x,
+      y: p.y,
+      width: p.width,
+      height: p.height,
+      strokeWidth: p.strokeWidth,
+      points: p.points.map(([px, py]) => [px, py]), // copia: el estado no comparte arrays con la operación
+    };
+  }
   return {
     ...base,
     x: p.x,

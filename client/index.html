@@ -27,6 +27,7 @@
         <h3>Herramientas</h3>
         <div class="tool-grid" role="toolbar" aria-label="Herramientas de dibujo">
           <button data-tool="select" class="tool active" type="button" title="Seleccionar (Esc)">Seleccionar</button>
+          <button data-tool="pen" class="tool" type="button" title="Lápiz: dibujar a mano alzada arrastrando">Lápiz</button>
           <button data-tool="note" class="tool" type="button" title="Crear una nota">Nota</button>
           <button data-tool="rect" class="tool" type="button" title="Crear un rectángulo">Rectángulo</button>
           <button data-tool="ellipse" class="tool" type="button" title="Crear una elipse">Elipse</button>
@@ -40,6 +41,22 @@
           <input id="color" type="color" value="#7C5CFF" aria-label="Color">
         </label>
         <p class="hint">Si hay un elemento seleccionado, el cambio se aplica a ese elemento.</p>
+      </div>
+
+      <div class="group">
+        <h3>Grosor del trazo</h3>
+        <label class="field">
+          <span>Grosor para los trazos nuevos</span>
+          <select id="stroke-width" aria-label="Grosor del trazo">
+            <option value="1">1 px</option>
+            <option value="2">2 px</option>
+            <option value="4" selected>4 px</option>
+            <option value="8">8 px</option>
+            <option value="12">12 px</option>
+            <option value="24">24 px</option>
+          </select>
+        </label>
+        <p class="hint">Se aplica a los trazos que dibujes con el lápiz.</p>
       </div>
 
       <div class="group">

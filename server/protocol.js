@@ -13,7 +13,10 @@ export const LIMITS = Object.freeze({
 
 export const ROOM_CODE_PATTERN = /^[A-Z0-9]{6}$/;
 
-export const CLIENT_MESSAGE_TYPES = Object.freeze(['join', 'op', 'resync', 'cursor']);
+export const CLIENT_MESSAGE_TYPES = Object.freeze(['join', 'op', 'resync', 'cursor', 'typing']);
+
+// Mismo límite que core/ (LIMITS.textMaxLength): el texto temporal nunca supera el de la nota
+export const TYPING_TEXT_MAX = 500;
 
 const ok = (message) => ({ ok: true, message });
 const fail = (code, message, field) => ({
@@ -108,11 +111,23 @@ export const validateCursor = (msg) => {
   return inside ? ok({ type: 'cursor', x, y }) : drop('cursor fuera del lienzo o no numérico');
 };
 
+// Evento temporal de escritura: { noteId, text } al escribir, o { noteId: null } al dejar de escribir.
+// No es una operación: no entra en el estado ni en el registro. Un mensaje inválido se descarta sin respuesta.
+export const validateTyping = (msg) => {
+  if (msg.noteId === null) return ok({ type: 'typing', noteId: null });
+  if (!isBoundedString(msg.noteId, LIMITS.idLength)) return drop('noteId inválido');
+  if (typeof msg.text !== 'string' || [...msg.text].length > TYPING_TEXT_MAX) {
+    return drop('texto de escritura inválido o demasiado largo');
+  }
+  return ok({ type: 'typing', noteId: msg.noteId, text: msg.text });
+};
+
 const VALIDATORS = Object.freeze({
   join: validateJoin,
   op: validateOp,
   resync: validateResync,
   cursor: validateCursor,
+  typing: validateTyping,
 });
 
 // Valida un mensaje ya parseado según su type

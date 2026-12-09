@@ -167,6 +167,12 @@ export const createUi = (doc = document) => {
       refs.saveText.addEventListener('click', () => onText(refs.text.value));
       refs.del.addEventListener('click', onDelete);
     },
+    // Escritura en tiempo real: cada cambio del borrador (temporal) y el fin al salir del campo.
+    // El texto solo se guarda con «Guardar»; esto no toca el estado.
+    bindTyping({ onInput, onBlur }) {
+      refs.text.addEventListener('input', () => onInput(refs.text.value));
+      refs.text.addEventListener('blur', onBlur);
+    },
     bindRoomActions({ onCopy, onLeave }) {
       refs.copy.addEventListener('click', onCopy);
       refs.leave.addEventListener('click', onLeave);

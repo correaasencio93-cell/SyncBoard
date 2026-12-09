@@ -226,6 +226,56 @@ export const createRoomPipeline = ({
 };
 
 // ------------------------------------------------------------------
+// Escritura en tiempo real: un flujo por conexión, solo temporal (nunca toca el estado).
+// throttleTime agrupa las ráfagas; el último texto siempre llega (trailing).
+// Si no llega nada durante ttlMs, se emite el fin de escritura (protege ante clientes caídos).
+// ------------------------------------------------------------------
+export const TYPING_WINDOW_MS = 100;
+export const TYPING_TTL_MS = 5_000;
+
+export const createTypingStream = ({
+  onEmit,
+  tracker,
+  windowMs = TYPING_WINDOW_MS,
+  ttlMs = TYPING_TTL_MS,
+}) => {
+  const typing$ = new Subject();
+  let active = false;  // lo último emitido: ¿hay un indicador visible en la sala?
+  let expiry = null;
+  const clearExpiry = () => {
+    if (expiry !== null) { clearTimeout(expiry); expiry = null; }
+  };
+
+  const sub = tracker.track(
+    typing$
+      .pipe(throttleTime(windowMs, asyncScheduler, { leading: true, trailing: true }))
+      .subscribe(({ noteId, text }) => {
+        clearExpiry();
+        if (noteId === null) {
+          if (active) { active = false; onEmit(null, null); }
+          return;
+        }
+        active = true;
+        onEmit(noteId, text);
+        expiry = setTimeout(() => { expiry = null; typing$.next({ noteId: null, text: null }); }, ttlMs);
+      }),
+  );
+
+  return {
+    push(noteId, text) {
+      typing$.next({ noteId, text });
+    },
+    // Quita el indicador de forma síncrona (no pasa por el throttle, así no puede quedar un texto pendiente).
+    stop() {
+      clearExpiry();
+      sub.unsubscribe();
+      typing$.complete();
+      if (active) { active = false; onEmit(null, null); }
+    },
+  };
+};
+
+// ------------------------------------------------------------------
 // Cursores: un flujo por conexión, para no descartar cursores de otros usuarios
 // ------------------------------------------------------------------
 export const createCursorStream = ({ onEmit, metrics, tracker, windowMs = CURSOR_WINDOW_MS }) => {

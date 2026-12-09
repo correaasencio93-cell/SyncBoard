@@ -22,6 +22,9 @@ import { createCanvas } from './canvas.js';
 import { buildStroke } from './drawing.js';
 import { createPresence } from './presence.js';
 import { createUi, messageFor } from './ui.js';
+import {
+  applyTypingMessage, pruneTypers, keepTypers, typingByNote, createTypingEmitter,
+} from './typing.js';
 
 const RESYNC_TIMEOUT_MS = 5000;
 const MAX_RESYNC_ATTEMPTS = 3;   // contrato v3.2, sección 12.1
@@ -41,6 +44,8 @@ const previews = new Map();  // elementId → { x, y, opId }: posición temporal
 let selectedId = null;
 let tool = 'select';
 let resync = null;           // { requestId, attempt, timer }
+// Escritura temporal de los demás: userId → { noteId, text, name, color, at }. Nunca entra en el estado del lienzo.
+let typers = new Map();
 
 const storage = (() => {
   try { return window.sessionStorage; } catch { return null; }
@@ -158,6 +163,9 @@ const syncSummary = () => {
 
 function render() {
   if (selectedId && !getElement(sync.state, selectedId)) selectedId = null;
+  // Si cambió la nota seleccionada, la escritura abierta en la anterior termina
+  if (typing.activeNoteId !== null && typing.activeNoteId !== selectedId) typing.stop();
+  typers = pruneTypers(typers, Date.now()).typers;
   // Una posición temporal solo vive mientras su operación siga pendiente y sin marcar como no confirmada.
   // Si fue rechazada, no aplicada o agotó el tiempo, el elemento vuelve a su posición confirmada.
   const live = new Set(sync.pending.filter((p) => !p.unconfirmed).map((p) => p.opId));
@@ -174,6 +182,7 @@ function render() {
     pendingCreates: sync.pending
       .filter((p) => p.type === 'create' && p.payload?.element?.type === 'stroke')
       .map((p) => ({ id: p.elementId, element: p.payload.element, unconfirmed: !!p.unconfirmed })),
+    typing: typingByNote(typers, myUserId),
     canEdit: client.joined,
   });
   presence.renderCursors(cursors, users, myUserId);
@@ -184,6 +193,8 @@ function render() {
 }
 
 const onStatus = (status, info) => {
+  // Sin conexión no hay escritura que enviar: el servidor ya retiró la nuestra al cerrarse la conexión
+  if (status === 'connecting' || status === 'reconnecting') typing.reset();
   if (status === 'connecting') ui.setConnection('Conectando…', 'warn');
   else if (status === 'reconnecting') ui.setConnection(`Reconectando en ${Math.round(info.delayMs / 1000)} s`, 'warn');
   else if (status === 'room_full') {
@@ -205,6 +216,8 @@ const onJoined = (msg, { identityReset }) => {
   myUserId = msg.userId;
   users = msg.users;
   cursors.clear();
+  typers = new Map();   // la escritura temporal anterior no sobrevive a una entrada nueva
+  typing.reset();
   sync = syncJoined(sync, msg);
   presence.renderUsers(users, myUserId);
   ui.setRoom(msg.room);
@@ -255,6 +268,7 @@ const onPresence = (list) => {
   users = list;
   const ids = new Set(list.map((u) => u.userId));
   for (const id of [...cursors.keys()]) if (!ids.has(id)) cursors.delete(id);
+  typers = keepTypers(typers, ids);  // quien salió de la sala deja de escribir
   presence.renderUsers(users, myUserId);
   render();
 };
@@ -262,6 +276,12 @@ const onPresence = (list) => {
 const onCursor = (msg) => {
   cursors.set(msg.userId, { x: msg.x, y: msg.y });
   presence.renderCursors(cursors, users, myUserId);
+};
+
+// Escritura temporal de otro participante: solo cambia el indicador, nunca el estado del lienzo
+const onTyping = (msg) => {
+  typers = applyTypingMessage(typers, msg, Date.now());
+  render();
 };
 
 const onError = (error) => ui.toast(messageFor(error), 'error');
@@ -275,6 +295,8 @@ const onFatal = (code, message) => {
   sync = createSync();
   previews.clear();
   cursors.clear();
+  typers = new Map();
+  typing.reset();
   users = [];
   selectedId = null;
   ui.setStartBusy(false);
@@ -299,6 +321,7 @@ const client = createSocketClient({
     onState: onStateMsg,
     onPresence,
     onCursor,
+    onTyping,
     onError,
     onRoomFull,
     onFatal,
@@ -312,6 +335,11 @@ const canvas = createCanvas({
   getTool: () => tool,
   getColor: () => ui.colorValue(),
   getStrokeWidth: () => ui.strokeWidthValue(),
+});
+
+// Emisor de escritura: envía eventos temporales (agrupados), nunca operaciones
+const typing = createTypingEmitter({
+  send: ({ noteId, text }) => client.sendTyping(noteId, text),
 });
 
 ui.bindStart({
@@ -355,6 +383,14 @@ ui.bindProperties({
   },
   onDelete: deleteSelected,
 });
+// Escritura en tiempo real del borrador de la nota seleccionada (temporal; «Guardar» sigue siendo el único guardado)
+ui.bindTyping({
+  onInput: (text) => {
+    const el = selectedId ? getElement(sync.state, selectedId) : null;
+    if (el && client.joined) typing.update(el.id, text);
+  },
+  onBlur: () => typing.stop(),
+});
 ui.bindRoomActions({
   onCopy: () => {
     const code = document.getElementById('room-code').textContent;
@@ -372,6 +408,8 @@ ui.bindRoomActions({
     sync = createSync();
     previews.clear();
     cursors.clear();
+    typers = new Map();
+    typing.reset();
     users = [];
     selectedId = null;
     myUserId = null;
@@ -393,6 +431,14 @@ setInterval(() => {
   if (!r.changed) return;
   sync = r.sync;
   requestResync();
+  render();
+}, SWEEP_MS);
+
+// Retira los indicadores de quien dejó de actualizar su escritura (caducidad, sin esperar otro evento)
+setInterval(() => {
+  const r = pruneTypers(typers, Date.now());
+  if (!r.changed) return;
+  typers = r.typers;
   render();
 }, SWEEP_MS);
 

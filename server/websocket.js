@@ -29,6 +29,7 @@ const defaultHandlers = Object.freeze({
   op: noop,
   resync: noop,
   cursor: noop,
+  typing: noop,
   close: noop,
 });
 
@@ -104,7 +105,10 @@ export const attachWebSocket = (server, { handlers = {}, logger = console, ...op
     // 3) ¿El contenido tiene la forma correcta?
     const result = validateMessage(parsed.message);
     if (!result.ok) {
-      if (result.drop) { stats.droppedCursors += 1; return; }
+      if (result.drop) {
+        if (type === 'cursor') stats.droppedCursors += 1;  // typing descartado: sin contador propio
+        return;
+      }
       return protocolError(conn, result.error.code, result.error.message, result.error.field);
     }
     safely(conn, h[type], result.message);

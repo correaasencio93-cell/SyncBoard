@@ -78,7 +78,7 @@ SyncBoard/
 │   ├── events.js           pipeline RxJS, reductor puro, consumidores y métricas
 │   └── domain.js           adaptador: único punto donde el servidor importa core/
 ├── scripts/remote-check.js verificación automática por el túnel
-├── tests/                  85 pruebas automatizadas
+├── tests/                  128 pruebas automatizadas
 └── docs/evidencias/        registros de las pruebas remotas
 ```
 
@@ -191,6 +191,7 @@ Todos los mensajes son JSON con un campo `type`. Conexión: `wss://<host>/ws` (o
 | `op` | `operation: { opId, type, elementId, payload, baseVersion }` | `type`: `create`, `update`, `move` o `delete` |
 | `resync` | `requestId`, `pendingOpIds` (opcional, máximo 200) | Pide el estado completo y el resultado de operaciones pendientes |
 | `cursor` | `x`, `y` | Fuera del lienzo (4000 × 3000) se descarta sin respuesta |
+| `typing` | `noteId` (texto de 1–64 caracteres, o `null` para dejar de escribir) y `text` (0–500 caracteres; no se envía si `noteId` es `null`) | Escritura temporal, no es una operación. Si no cumple la forma, se descarta sin respuesta. Ver [Escritura en tiempo real](#escritura-en-tiempo-real-evento-typing) |
 
 ### Servidor → cliente
 
@@ -202,7 +203,36 @@ Todos los mensajes son JSON con un campo `type`. Conexión: `wss://<host>/ws` (o
 | `state` | `requestId`, `state`, `results`, `registryFloor` | Solo quien pidió el `resync` |
 | `presence` | `users: [{ userId, name, color }]` | Toda la sala |
 | `cursor` | `userId`, `x`, `y` | La sala, menos el emisor |
+| `typing` | `userId`, `name`, `color`, `noteId`, `text`; o solo `userId` y `noteId: null` al terminar | La sala, menos el emisor. No modifica el estado |
 | `error` | `error: { code, message, field? }` | Quien lo causó |
+
+### Escritura en tiempo real (evento `typing`)
+
+Muestra a los demás participantes de la sala quién escribe en una nota y qué lleva escrito, letra a letra, antes de guardarlo.
+
+**Lo que no hace:** no es una operación. No pasa por el pipeline de `op`, no cambia el estado ni el registro, no genera `op:accepted` y no se persiste. El texto definitivo sigue guardándose únicamente con la operación `update` (botón «Guardar»).
+
+**Flujo:**
+
+1. El cliente envía `{ "type": "typing", "noteId": "e-1", "text": "hol" }` mientras el usuario escribe. Los envíos se agrupan: como máximo uno cada 100 ms, y siempre llega el último texto.
+2. Tras 2 s sin escribir, o al salir del campo o cambiar de nota, envía `{ "type": "typing", "noteId": null }`.
+3. El servidor difunde a los demás `{ "type": "typing", "userId", "name", "color", "noteId", "text" }`. El emisor no recibe su propio eco.
+4. El fin de escritura se difunde como `{ "type": "typing", "userId", "noteId": null }`.
+
+**Reglas del servidor** (`server/events.js`, `createTypingStream`):
+
+| Regla | Valor |
+|---|---|
+| Agrupación de envíos (throttle con extremos) | 100 ms por conexión |
+| Caducidad sin actualizaciones | 5 s: si no llega nada, se emite el fin de escritura |
+| Fin de escritura inmediato | Al desconectarse, al salir de la sala y al reanudar la sesión desde otra conexión |
+| Liberación de recursos | `stop()` cancela el texto pendiente, emite el fin de forma síncrona y libera la suscripción |
+| Almacenamiento | Solo en memoria, por sesión. No entra en `joined`, `state` ni en el registro |
+| Validación | Nota (`noteId`) de 1–64 caracteres; texto de hasta 500 caracteres (mismo límite que `core/`); mensajes inválidos descartados sin respuesta |
+
+**Compatibilidad:** los clientes anteriores no conocen `typing` y lo ignoran (su lector de mensajes tiene `default`). Las operaciones, `resync`, `joined` y `presence` no cambian.
+
+**Límites conocidos:** un participante que entra después no recibe la escritura que ya estaba en curso; la verá en la siguiente actualización. El servidor no comprueba que la nota exista: el cliente solo envía escritura para notas que ve, y el evento no puede alterar el lienzo.
 
 ### Ejemplo: una operación aceptada
 
@@ -239,7 +269,23 @@ Todos los mensajes son JSON con un campo `type`. Conexión: `wss://<host>/ws` (o
 Los errores de las operaciones (`ELEMENT_NOT_FOUND`, `INVALID_COLOR`, `OUT_OF_BOUNDS`, `DUPLICATE_OP`, etc.) llegan en `op:rejected` y los define el núcleo funcional.
 
 ---
+## Uso del túnel (Cloudflare Tunnel)
 
+Un integrante ejecuta el servidor y comparte una dirección pública temporal:
+
+```bash
+# Terminal 1: servidor
+npm start
+
+# Terminal 2: túnel (instalación en Windows: winget install --id Cloudflare.cloudflared)
+cloudflared tunnel --url http://localhost:3000
+```
+
+`cloudflared` muestra una dirección `https://<palabras>.trycloudflare.com`. Todos abren esa dirección desde sus propios dispositivos y entran a la misma sala. La página usa HTTPS y el WebSocket usa **WSS** automáticamente, porque se sirven desde el mismo origen.
+
+Seguridad: se usan solo datos ficticios, el servidor valida todos los mensajes y códigos de sala, la dirección del túnel no se publica y **el túnel se cierra con Ctrl+C al terminar las pruebas**.
+
+---
 ## Política de conflictos
 
 **Gana la última modificación aceptada por el servidor.**
@@ -293,7 +339,7 @@ Abrir `http://localhost:3000`.
 | Comando | Qué hace |
 |---|---|
 | `npm start` | Inicia el servidor en el puerto 3000 (variable `PORT` para cambiarlo) |
-| `npm test` | Ejecuta las 85 pruebas automatizadas (unos 11 s) |
+| `npm test` | Ejecuta las 128 pruebas automatizadas (unos 12 s) |
 | `npm run check:remote -- <URL>` | Verifica un servidor local o del túnel simulando dos usuarios |
 
 Métricas en vivo: `http://localhost:3000/metrics`, con salas, conexiones, operaciones aceptadas y rechazadas por código, operaciones por minuto, cursores recibidos frente a enviados (efecto del throttle) y suscripciones activas.
@@ -302,7 +348,7 @@ Métricas en vivo: `http://localhost:3000/metrics`, con salas, conexiones, opera
 
 ## Resultados de las pruebas
 
-### Pruebas automatizadas: 85/85
+### Pruebas automatizadas: 128/128
 
 | Archivo | Pruebas | Qué cubre |
 |---|---|---|
@@ -313,6 +359,10 @@ Métricas en vivo: `http://localhost:3000/metrics`, con salas, conexiones, opera
 | `tests/websocket.test.js` | 10 | Capa de conexión: `NOT_JOINED`, `JOIN_TIMEOUT`, límite de 32 KB, `INTERNAL_ERROR`, rutas |
 | `tests/server.test.js` | 7 | Servidor HTTP, tipos MIME, `/core/`, `/metrics`, path traversal |
 | `tests/server-lifecycle.test.js` | 6 | Valores por defecto, conexión abierta tras `ROOM_FULL`/`SERVER_FULL`, apagado con `1001`, heartbeat |
+| `tests/typing-protocol.test.js` | 8 | Validación del evento `typing`: forma, límite de 500 caracteres (por caracteres, no por unidades UTF-16), descarte sin respuesta |
+| `tests/typing-stream.test.js` | 9 | Flujo de escritura del servidor: agrupación, fin que no adelanta al texto pendiente, `stop()` síncrono, caducidad de 5 s, liberación de suscripciones |
+| `tests/typing-client.test.js` | 16 | Estado de los demás (sin mutar el anterior, caducidad, agrupación por nota) y emisor local (ventana de envío, cambio de nota, pausa de 2 s, `reset` sin envío) con reloj falso |
+| `tests/typing-sync.test.js` | 10 | Integración con clientes WebSocket reales: difusión sin eco, sin operaciones ni cambios de estado, guardado definitivo intacto, fin al cerrar y al reanudar, ráfagas agrupadas, tres participantes |
 
 El núcleo funcional no cuenta con un archivo independiente `tests/core.test.js`. Sus funciones se ejercitan indirectamente mediante las 19 pruebas de `tests/domain-contract.test.js`, escritas por Jean Pierre. Estas pruebas utilizan el adaptador `server/domain.js` y verifican el contrato entre el servidor y el núcleo real: estado inicial, inmutabilidad, determinismo, validaciones, versionado, historial, borrado en cascada, registro de conflictos y conciliación de operaciones. Las 19 pruebas pasan y ninguna está omitida.
 ### Pruebas remotas

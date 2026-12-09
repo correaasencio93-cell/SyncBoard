@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SyncBoard</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">SyncBoard</div>
+    <div class="room" id="room-box" hidden>
+      <span class="label">Sala</span>
+      <code id="room-code">------</code>
+      <button id="copy-room" class="ghost small" type="button" title="Copiar el código de sala">Copiar</button>
+    </div>
+    <div class="status">
+      <span id="conn-state" class="pill" data-kind="idle">Desconectado</span>
+      <span id="sync-state" class="pill" data-kind="idle">—</span>
+    </div>
+    <button id="leave" class="ghost small" type="button" hidden>Salir</button>
+  </header>
+
+  <div class="layout" id="app" hidden>
+    <aside class="tools" aria-label="Herramientas">
+      <div class="group">
+        <h3>Herramientas</h3>
+        <div class="tool-grid" role="toolbar" aria-label="Herramientas de dibujo">
+          <button data-tool="select" class="tool active" type="button" title="Seleccionar (Esc)">Seleccionar</button>
+          <button data-tool="note" class="tool" type="button" title="Crear una nota">Nota</button>
+          <button data-tool="rect" class="tool" type="button" title="Crear un rectángulo">Rectángulo</button>
+          <button data-tool="ellipse" class="tool" type="button" title="Crear una elipse">Elipse</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <h3>Color</h3>
+        <label class="field">
+          <span>Color del trazo y del relleno</span>
+          <input id="color" type="color" value="#7C5CFF" aria-label="Color">
+        </label>
+        <p class="hint">Si hay un elemento seleccionado, el cambio se aplica a ese elemento.</p>
+      </div>
+
+      <div class="group">
+        <h3>Elemento seleccionado</h3>
+        <p id="sel-empty" class="muted">Ningún elemento seleccionado.</p>
+        <div id="sel-fields" hidden>
+          <p class="muted" id="sel-type"></p>
+          <label class="field"><span>Ancho</span><input id="w" type="number" min="20" max="2000" step="1"></label>
+          <label class="field"><span>Alto</span><input id="h" type="number" min="20" max="2000" step="1"></label>
+          <label class="field"><span>Texto</span><textarea id="text" rows="4" maxlength="500"></textarea></label>
+          <button id="delete" class="danger" type="button">Eliminar</button>
+        </div>
+      </div>
+
+      <p class="hint">Supr elimina el elemento seleccionado. Esc vuelve a Seleccionar.</p>
+    </aside>
+
+    <main class="viewport" id="viewport">
+      <div class="world" id="world">
+        <svg class="links" viewBox="0 0 4000 3000" width="4000" height="3000" aria-hidden="true"></svg>
+        <div class="elements"></div>
+        <div class="cursors"></div>
+      </div>
+    </main>
+
+    <aside class="participants" aria-label="Participantes">
+      <h3>Participantes</h3>
+      <ul id="users" class="users"></ul>
+    </aside>
+  </div>
+
+  <section id="start" class="start">
+    <form id="start-form" class="card" autocomplete="off">
+      <h1>SyncBoard</h1>
+      <p class="muted">Lienzo colaborativo en tiempo real.</p>
+
+      <label class="field">
+        <span>Nombre</span>
+        <input id="user" maxlength="20" placeholder="Tu nombre (1 a 20 caracteres)">
+      </label>
+      <button id="create" class="primary" type="button">Crear sala</button>
+
+      <div class="divider"><span>o</span></div>
+
+      <label class="field">
+        <span>Código de sala</span>
+        <input id="room-input" maxlength="6" placeholder="ABC123" autocapitalize="characters">
+      </label>
+      <button id="join" class="ghost" type="button">Unirse</button>
+      <button id="retry" class="ghost" type="button" hidden>Reintentar</button>
+
+      <p id="start-msg" class="message" role="status"></p>
+    </form>
+  </section>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

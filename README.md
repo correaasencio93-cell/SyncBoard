@@ -4,8 +4,7 @@ Lienzo colaborativo en tiempo real. Varias personas entran a una sala con un có
 
 Programación Funcional · UPSE · 2026-2 · Reto integrador Unidad 4.
 
-> **Estado del documento:** las secciones marcadas con 🟡 **PENDIENTE (Tamara)** corresponden al núcleo funcional y al cliente, y las completa Tamara. Las marcadas con ⏳ se completan después de la prueba remota final y del video.
-
+**Estado del documento:** las secciones correspondientes al núcleo funcional y al cliente han sido completadas. Las marcadas con ⏳ quedan pendientes hasta realizar la prueba remota final y agregar el enlace del video de presentación.
 ---
 
 ## Integrantes
@@ -21,7 +20,20 @@ El historial de commits identifica la contribución de cada integrante.
 
 ## Descripción
 
-🟡 **PENDIENTE (Tamara):** propósito del lienzo, identidad visual y funciones de la interfaz.
+**Propósito.** SyncBoard es un lienzo colaborativo en tiempo real. Varias personas pueden entrar a una misma sala mediante un código de 6 caracteres y trabajar sobre un espacio compartido, creando y modificando notas y figuras sin recargar la página.
+
+**Identidad visual.** La interfaz utiliza un tema oscuro, con fondo `#15161b`, paneles `#1d1f26`, acento violeta `#7c5cff` y azul secundario `#4fa3ff`. Los estados se representan mediante verde `#3fd39a` para conexión y sincronización, y ámbar `#f5b841` para operaciones pendientes de confirmación. Cada participante tiene un color propio para identificar su nombre y cursor.
+
+**Funciones de la interfaz (`client/`).**
+- Crear salas o entrar mediante un código y un nombre.
+- Visualizar el código de la sala, copiarlo y consultar el estado de conexión y sincronización.
+- Crear notas, rectángulos y elipses mediante herramientas de dibujo.
+- Seleccionar, mover, editar el tamaño y cambiar el color de los elementos.
+- Editar el texto de las notas y guardar los cambios explícitamente.
+- Eliminar elementos y utilizar atajos de teclado.
+- Visualizar los participantes conectados y sus cursores remotos.
+
+Los conectores son compatibles con el núcleo y el servidor, pero no se pueden crear desde la interfaz.
 
 Funciones del sistema:
 
@@ -72,8 +84,18 @@ SyncBoard/
 
 ### Núcleo funcional (`core/`)
 
-🟡 **PENDIENTE (Tamara):** funciones puras, funciones de orden superior (`pipeline`, `withVersionBump`, `withHistory`), composición, transformación inmutable del estado y reglas de validación.
+El núcleo funcional sigue el principio **Functional Core, Imperative Shell**: concentra las reglas del dominio en funciones puras que reciben datos y devuelven resultados sin modificar directamente el estado original ni depender de efectos externos.
 
+- **Funciones puras:** `validateOperation`, `applyOperation` y `processOperation` procesan operaciones y producen resultados deterministas.
+- **Errores como valores:** las funciones devuelven resultados con `ok: true` cuando una operación es válida o `ok: false` cuando existe un error, evitando utilizar excepciones para los rechazos esperados.
+- **Funciones de orden superior:** `pipeline` permite ejecutar validadores en secuencia y detenerse ante el primer error. `withVersionBump` incorpora el incremento de versión y `withHistory` registra los datos de cada operación.
+- **Composición funcional:** las transformaciones se combinan mediante `COMMIT[tipo] = withHistory(withVersionBump(transformación))`, aplicando primero el cambio de versión y después el registro del historial.
+- **Inmutabilidad:** las transformaciones generan nuevos objetos mediante copias y operadores como `...spread`, conservando el estado original.
+- **Validaciones:** se comprueban los tipos de operación y elemento, dimensiones, límites del lienzo de 4000 × 3000, texto, colores y conexiones.
+- **Borrado en cascada:** eliminar un elemento también elimina sus conectores asociados en una sola operación.
+- **Control de duplicados:** el registro de operaciones permite distinguir entre `DUPLICATE_OP` y `OPID_REUSED`, conservando hasta 5000 operaciones.
+
+El núcleo no lee el reloj ni depende de WebSocket, el DOM o el servidor. El autor y la marca de tiempo se reciben mediante `meta`, lo que permite probar las funciones con las mismas entradas y obtener los mismos resultados.
 ### Servidor (`server/`)
 
 El servidor es la **fuente autoritativa** del estado de cada sala. Ningún archivo de `server/` contiene reglas del lienzo: valida la *forma* de los mensajes, decide *a quién* entregar cada resultado y delega el *qué* en `core/` a través de `domain.js`.
@@ -228,8 +250,19 @@ Los errores de las operaciones (`ELEMENT_NOT_FOUND`, `INVALID_COLOR`, `OUT_OF_BO
 - Una operación sobre un elemento ya eliminado se rechaza con `ELEMENT_NOT_FOUND` solo al emisor.
 - Un reenvío idéntico se rechaza con `DUPLICATE_OP`; un `opId` reutilizado con otro contenido, con `OPID_REUSED`.
 
-🟡 **PENDIENTE (Tamara):** cómo aplica el cliente `op:accepted` y resuelve las operaciones pendientes.
+El cliente espera la confirmación del servidor después de enviar una operación. Cada segundo revisa las operaciones pendientes y, si alguna supera los 5 segundos sin confirmación, la marca como no confirmada y solicita una reconciliación (`resync`). No reenvía automáticamente la operación. Este mecanismo evita asumir que el servidor aceptó un cambio cuando todavía no se conoce su resultado.
+El cliente procesa las confirmaciones del servidor mediante `op:accepted` y mantiene el estado compartido sincronizado sin aplicar cambios optimistas.
 
+- **Confirmación:** cuando llega `op:accepted`, el cliente comprueba la versión recibida. Si ya está reflejada, ignora el mensaje.
+- **Continuidad de versiones:** si detecta un salto de versión, solicita un `resync` para recuperar el estado correcto.
+- **Aplicación:** si la versión es la esperada, aplica la operación mediante `processOperation` y comprueba que la versión resultante coincida con la recibida.
+- **Error de aplicación:** si falla la aplicación o no coincide la versión, solicita una reconciliación.
+- **Rechazo:** al recibir `op:rejected`, elimina la operación de la lista de pendientes, descarta su posición temporal y muestra el error correspondiente.
+- **Reconciliación:** al recibir `state`, compara las operaciones pendientes con los resultados del servidor y el `registryFloor`. Las operaciones pueden quedar identificadas como aceptadas o no aceptadas; cuando ya no es posible verificar su resultado, se clasifican como no verificables.
+
+Las operaciones pendientes se conservan en memoria. Si se pierde definitivamente la conexión, su resultado puede quedar desconocido: el cliente no las reenvía automáticamente y advierte que no pudo verificar su resultado. Si se recarga la página antes de recibir confirmación, las operaciones pendientes pueden perderse.
+
+El estado compartido solo se actualiza con `joined`, `op:accepted` y `state`. Las posiciones temporales durante el arrastre son locales y no representan cambios confirmados por el servidor.
 ---
 
 ## Reconexión y recuperación del estado
@@ -267,24 +300,6 @@ Métricas en vivo: `http://localhost:3000/metrics`, con salas, conexiones, opera
 
 ---
 
-## Uso del túnel (Cloudflare Tunnel)
-
-Un integrante ejecuta el servidor y comparte una dirección pública temporal:
-
-```bash
-# Terminal 1: servidor
-npm start
-
-# Terminal 2: túnel (instalación en Windows: winget install --id Cloudflare.cloudflared)
-cloudflared tunnel --url http://localhost:3000
-```
-
-`cloudflared` muestra una dirección `https://<palabras>.trycloudflare.com`. Todos abren esa dirección desde sus propios dispositivos y entran a la misma sala. La página usa HTTPS y el WebSocket usa **WSS** automáticamente, porque se sirven desde el mismo origen.
-
-Seguridad: se usan solo datos ficticios, el servidor valida todos los mensajes y códigos de sala, la dirección del túnel no se publica y **el túnel se cierra con Ctrl+C al terminar las pruebas**.
-
----
-
 ## Resultados de las pruebas
 
 ### Pruebas automatizadas: 85/85
@@ -299,8 +314,7 @@ Seguridad: se usan solo datos ficticios, el servidor valida todos los mensajes y
 | `tests/server.test.js` | 7 | Servidor HTTP, tipos MIME, `/core/`, `/metrics`, path traversal |
 | `tests/server-lifecycle.test.js` | 6 | Valores por defecto, conexión abierta tras `ROOM_FULL`/`SERVER_FULL`, apagado con `1001`, heartbeat |
 
-🟡 **PENDIENTE (Tamara):** pruebas del núcleo funcional (`tests/core.test.js`), si se agregan.
-
+El núcleo funcional no cuenta con un archivo independiente `tests/core.test.js`. Sus funciones se ejercitan indirectamente mediante las 19 pruebas de `tests/domain-contract.test.js`, escritas por Jean Pierre. Estas pruebas utilizan el adaptador `server/domain.js` y verifican el contrato entre el servidor y el núcleo real: estado inicial, inmutabilidad, determinismo, validaciones, versionado, historial, borrado en cascada, registro de conflictos y conciliación de operaciones. Las 19 pruebas pasan y ninguna está omitida.
 ### Pruebas remotas
 
 | Fecha | Prueba | Resultado | Evidencia |
@@ -324,7 +338,7 @@ Seguridad: se usan solo datos ficticios, el servidor valida todos los mensajes y
 
 **Jean Pierre Correa Asencio (backend):** se utilizó Claude (Anthropic) como asistente de programación para revisar los contratos técnicos, generar el código del servidor y sus pruebas, y depurar errores. Cada paso se verificó ejecutando las pruebas automatizadas en la computadora del integrante (Windows) y con ejecuciones reales del servidor. Así se detectaron y corrigieron, por ejemplo, un fallo de rutas que solo ocurría en Windows y un orden incorrecto de validación que respondía `MALFORMED_MESSAGE` donde el contrato exige `NOT_JOINED`. El funcionamiento por internet se comprobó con el túnel de Cloudflare. Los commits generados con ayuda de IA lo indican con la línea `Co-Authored-By`.
 
-🟡 **PENDIENTE (Tamara):** declaración sobre el núcleo funcional y el cliente.
+**Tamara Chuez Sánchez (interfaz web `client/` y núcleo funcional `core/`):** Claude (Anthropic) generó la implementación de `client/` y `core/`. Yo me encargue de definir los requisitos, orientar el desarrollo, revisar los resultados, solicitar correcciones y verificar el funcionamiento ejecutando `npm test` y pruebas E2E de navegador. Las pruebas E2E de la interfaz se encuentran fuera del repositorio y no forman parte de `npm test`.
 
 ---
 

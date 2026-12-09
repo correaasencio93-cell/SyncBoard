@@ -72,6 +72,38 @@
     </aside>
   </div>
 
+  <section id="welcome" class="welcome" aria-labelledby="welcome-title">
+    <!-- Video de fondo opcional. Para activarlo, colocar el archivo en client/media/background.mp4 y añadir dentro de este video:
+         <source src="media/background.mp4" type="video/mp4">
+         Sin ese <source>, el fondo es el gradiente y la red de partículas. -->
+    <video id="bg-video" class="welcome-video" muted loop playsinline autoplay preload="auto" aria-hidden="true" tabindex="-1"></video>
+    <canvas id="welcome-fx" class="welcome-fx" aria-hidden="true"></canvas>
+    <div class="welcome-shade" aria-hidden="true"></div>
+
+    <div class="welcome-content">
+      <p class="live-pill"><span class="live-dot" aria-hidden="true"></span>Colaboración en tiempo real · Listo para colaborar</p>
+      <h1 id="welcome-title" class="welcome-title">SyncBoard</h1>
+      <p class="welcome-tagline">Un espacio. Muchas ideas. En perfecta sincronía.</p>
+      <p class="welcome-desc">Conecta, crea y colabora en un mismo lienzo. Comparte ideas y observa cómo cobran vida en tiempo real.</p>
+      <button id="enter" class="enter" type="button">ENTRAR AL LIENZO</button>
+
+      <ul class="features" aria-label="Qué puedes hacer">
+        <li>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16l-1 4z"/><path d="M14 6l3 3"/></svg>
+          <span>Dibujo</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8 7.5l8 .5M7.5 8l3.5 8M16.5 10l-3 6"/></svg>
+          <span>Conexión</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M18 6l-2.5 2.5M8.5 15.5L6 18"/></svg>
+          <span>Creatividad</span>
+        </li>
+      </ul>
+    </div>
+  </section>
+
   <section id="start" class="start">
     <form id="start-form" class="card" autocomplete="off">
       <h1>SyncBoard</h1>
@@ -98,6 +130,7 @@
 
   <div id="toasts" class="toasts" aria-live="polite"></div>
 
+  <script type="module" src="js/welcome.js"></script>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

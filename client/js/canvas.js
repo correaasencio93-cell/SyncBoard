@@ -164,8 +164,9 @@ export const createCanvas = ({ viewport, world, onIntent, getTool, getColor, get
     const tool = getTool();
 
     if (tool === 'pen') {
-      // El lápiz dibuja también sobre elementos existentes; no selecciona ni arrastra
-      if (!view.canEdit) return;
+      // El lápiz dibuja también sobre elementos existentes; no selecciona ni arrastra.
+      // Un segundo puntero mientras hay un trazo en curso se ignora (no pisa ni pierde el trazo actual).
+      if (!view.canEdit || stroke) return;
       viewport.setPointerCapture?.(e.pointerId);
       const color = getColor();
       const strokeWidth = getStrokeWidth();
@@ -247,7 +248,8 @@ export const createCanvas = ({ viewport, world, onIntent, getTool, getColor, get
   // Termina el trazo en curso: se envía una sola intención con todos sus puntos.
   // Si el gesto se cancela (pointercancel), el trazo se descarta sin guardarse.
   const finishStroke = (e, cancelled) => {
-    if (e.pointerId !== stroke.pointerId) return;
+    // Solo cierra el trazo el puntero que lo empezó
+    if (!stroke || e.pointerId !== stroke.pointerId) return;
     const done = stroke;
     stroke = null;
     paint();
@@ -258,14 +260,15 @@ export const createCanvas = ({ viewport, world, onIntent, getTool, getColor, get
     }
   };
 
+  // Mientras hay un trazo en curso, los demás punteros no terminan ni arrastran nada
   const onPointerUp = (e) => {
-    if (stroke) finishStroke(e, false);
-    else endDrag();
+    if (stroke) { finishStroke(e, false); return; }
+    endDrag();
   };
 
   const onPointerCancel = (e) => {
-    if (stroke) finishStroke(e, true);
-    else endDrag();
+    if (stroke) { finishStroke(e, true); return; }
+    endDrag();
   };
 
   viewport.addEventListener('pointerdown', onPointerDown);

@@ -19,6 +19,8 @@ export const MESSAGES = Object.freeze({
   INVALID_COLOR: 'El color no es válido.',
   INVALID_TARGET: 'Este elemento no se puede mover.',
   TOO_MANY_PENDING: 'Hay demasiadas operaciones sin confirmar.',
+  INVALID_STROKE: 'El grosor del trazo debe ser un número entero entre 1 y 24.',
+  INVALID_POINTS: 'El trazo no es válido: tiene demasiados puntos o están fuera de su caja.',
 });
 
 export const messageFor = (error) => MESSAGES[error?.code] ?? error?.message ?? 'Error desconocido.';
@@ -54,6 +56,7 @@ export const createUi = (doc = document) => {
     conn: $('conn-state'),
     sync: $('sync-state'),
     color: $('color'),
+    strokeWidth: $('stroke-width'),
     selEmpty: $('sel-empty'),
     selFields: $('sel-fields'),
     selType: $('sel-type'),
@@ -112,6 +115,8 @@ export const createUi = (doc = document) => {
       for (const b of refs.tools) b.classList.toggle('active', b.dataset.tool === tool);
     },
     colorValue: () => refs.color.value,
+    // Grosor elegido para los trazos nuevos (entero de 1 a 24; el núcleo valida el valor final)
+    strokeWidthValue: () => Number(refs.strokeWidth.value),
 
     // Panel de propiedades: refleja el elemento seleccionado sin pisar lo que el usuario escribe
     renderSelection(element, canEdit) {
@@ -122,13 +127,14 @@ export const createUi = (doc = document) => {
       }
       refs.selEmpty.hidden = true;
       refs.selFields.hidden = false;
-      const names = { note: 'Nota', rect: 'Rectángulo', ellipse: 'Elipse', connector: 'Conector' };
+      const names = { note: 'Nota', rect: 'Rectángulo', ellipse: 'Elipse', connector: 'Conector', stroke: 'Trazo' };
       refs.selType.textContent = names[element.type] ?? element.type;
       if (doc.activeElement !== refs.w) refs.w.value = element.width;
       if (doc.activeElement !== refs.h) refs.h.value = element.height;
       if (doc.activeElement !== refs.text) refs.text.value = element.text ?? '';
       if (element.color) refs.color.value = element.color;
-      const shape = element.type !== 'connector';
+      // Un trazo solo admite cambio de color: no tiene texto ni tamaño editable
+      const shape = element.type !== 'connector' && element.type !== 'stroke';
       for (const control of [refs.w, refs.h, refs.text, refs.del, refs.color]) control.disabled = !canEdit;
       refs.text.hidden = !shape || element.type === 'connector';
       refs.saveText.hidden = refs.text.hidden;

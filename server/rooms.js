@@ -5,7 +5,13 @@
 
 import { randomBytes, randomInt } from 'node:crypto';
 import { errorMessage } from './protocol.js';
-import { createRoomPipeline, createCursorStream } from './events.js';
+import { createRoomPipeline, createCursorStream, createTypingStream } from './events.js';
+
+// Mensaje de escritura: al emisor no se le envía nada (ver exceptSocketId).
+// noteId null = fin de escritura. El texto nunca se guarda: solo se retransmite.
+const typingMessage = (session, noteId, text) => (noteId === null
+  ? { type: 'typing', userId: session.userId, noteId: null }
+  : { type: 'typing', userId: session.userId, name: session.name, color: session.color, noteId, text });
 
 export const ROOM_LIMITS = Object.freeze({
   maxRooms: 50,
@@ -99,6 +105,8 @@ export const createRoomManager = ({
       timers.clearTimeout(session.expiryTimer);
       session.cursor?.dispose();
       session.cursor = null;
+      session.typing?.stop();
+      session.typing = null;
     }
     room.sessions.clear();
     room.members.clear();
@@ -124,6 +132,7 @@ export const createRoomManager = ({
       sessionToken: generateSessionToken(),
       conn: null,
       cursor: null,
+      typing: null,
       expiryTimer: null,
     };
     room.sessions.set(session.sessionToken, session);
@@ -143,6 +152,10 @@ export const createRoomManager = ({
       metrics,
       tracker,
       onEmit: (x, y) => sendToRoom(room, { type: 'cursor', userId: session.userId, x, y }, conn.id),
+    });
+    session.typing = createTypingStream({
+      tracker,
+      onEmit: (noteId, text) => sendToRoom(room, typingMessage(session, noteId, text), conn.id),
     });
     conn.markJoined(session);
 
@@ -167,6 +180,9 @@ export const createRoomManager = ({
     room.members.delete(old.id);
     session.cursor?.dispose();
     session.cursor = null;
+    // Su escritura termina con la conexión anterior: los demás ven el fin de escritura
+    session.typing?.stop();
+    session.typing = null;
     session.conn = null;
     old.session = null; // su evento close ya no afecta a la sesión
     old.send(errorMessage('SESSION_REPLACED', 'La sesión se reanudó desde otra conexión'));
@@ -239,6 +255,10 @@ export const createRoomManager = ({
       contextOf(conn)?.session.cursor?.push(msg.x, msg.y);
     },
 
+    typing(conn, msg) {
+      contextOf(conn)?.session.typing?.push(msg.noteId, msg.text);
+    },
+
     close(conn) {
       const ctx = contextOf(conn);
       if (!ctx) return;
@@ -248,6 +268,9 @@ export const createRoomManager = ({
       room.members.delete(conn.id);
       session.cursor?.dispose();
       session.cursor = null;
+      // Al salir o desconectarse, el indicador de escritura desaparece para los demás
+      session.typing?.stop();
+      session.typing = null;
 
       // Se conserva la sesión 5 minutos para poder reanudarla
       session.expiryTimer = timers.setTimeout(() => {

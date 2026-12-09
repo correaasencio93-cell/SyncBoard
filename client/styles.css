@@ -223,8 +223,13 @@ input:disabled, textarea:disabled { opacity: .5; }
 
 /* ---------- pantallas pequeñas ---------- */
 @media (max-width: 900px) {
-  .layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr) auto; }
-  .tools, .participants { border: none; max-height: 180px; }
+  .layout {
+    height: auto;
+    min-height: calc(100vh - 56px);
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(70vh, 1fr) auto;
+  }
+  .tools, .participants { border: none; max-height: 150px; }
   .tools { border-bottom: 1px solid var(--line); }
   .participants { border-top: 1px solid var(--line); }
   .tool-grid { grid-template-columns: repeat(4, 1fr); }

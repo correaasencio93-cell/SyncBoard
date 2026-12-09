@@ -12,6 +12,7 @@ const { width: W, height: H } = LIMITS.canvas;
 const DRAG_THRESHOLD = 3;  // unidades lógicas: menos que esto es un clic
 const CURSOR_INTERVAL_MS = 50;
 const SVG_NS = 'http://www.w3.org/2000/svg';
+const TYPING_FONT_PX = 13;  // tamaño en pantalla de la etiqueta de escritura de otros participantes
 
 // Texto claro u oscuro según la luminosidad del color de fondo (#RRGGBB)
 export const textColorFor = (hex) => {
@@ -25,9 +26,10 @@ export const createCanvas = ({ viewport, world, onIntent, getTool, getColor }) =
   const elementLayer = world.querySelector('.elements');
   const linkLayer = world.querySelector('.links');
 
-  let view = null;   // último render: { state, previews, selectedId, pendingIds, unconfirmedIds, canEdit }
+  let view = null;   // último render: { state, previews, selectedId, pendingIds, unconfirmedIds, canEdit, typing }
   let drag = null;   // { id, startX, startY, origX, origY, x, y, moved }
   let lastCursorAt = 0;
+  let zoom = 1;      // escala actual del mundo: compensa el tamaño de las etiquetas de escritura
 
   // Pantalla → lógico. getBoundingClientRect ya incluye el escalado y el desplazamiento.
   const toLogical = (clientX, clientY) => {
@@ -44,6 +46,8 @@ export const createCanvas = ({ viewport, world, onIntent, getTool, getColor }) =
     const left = (vw - W * scale) / 2;
     const top = (vh - H * scale) / 2;
     world.style.transform = `translate(${left}px, ${top}px) scale(${scale})`;
+    zoom = scale;
+    paint(); // las etiquetas dependen del zoom
   };
 
   const positionOf = (el) => {
@@ -72,6 +76,34 @@ export const createCanvas = ({ viewport, world, onIntent, getTool, getColor }) =
     return node;
   };
 
+  // Etiqueta de escritura de otros participantes, sobre la nota. Solo texto como contenido (nunca HTML).
+  // Su tamaño en unidades lógicas se divide entre el zoom: se lee igual a cualquier escala.
+  const typingTag = (pos, writers) => {
+    const tag = document.createElement('div');
+    tag.className = 'typing-tag';
+    tag.setAttribute('aria-hidden', 'true');
+    Object.assign(tag.style, {
+      left: `${pos.x}px`,
+      top: `${pos.y}px`,
+      fontSize: `${TYPING_FONT_PX / zoom}px`,
+    });
+    for (const w of writers) {
+      const row = document.createElement('div');
+      row.className = 'typing-row';
+      const who = document.createElement('span');
+      who.className = 'typing-name';
+      who.style.background = w.color;
+      who.style.color = textColorFor(w.color);
+      who.textContent = w.name;
+      const what = document.createElement('span');
+      what.className = 'typing-text';
+      what.textContent = w.text || '…';
+      row.append(who, what);
+      tag.append(row);
+    }
+    return tag;
+  };
+
   const paint = () => {
     if (!view) return;
     const elements = listElements(view.state);
@@ -82,6 +114,13 @@ export const createCanvas = ({ viewport, world, onIntent, getTool, getColor }) =
       centers.set(el.id, { x: pos.x + el.width / 2, y: pos.y + el.height / 2 });
       return shapeNode(el, pos);
     });
+    // Escritura temporal de otros: solo notas con texto (no conectores ni trazos)
+    const writers = view.typing ?? new Map();
+    for (const el of shapes) {
+      const list = writers.get(el.id);
+      if (!list || el.type === 'stroke') continue;
+      nodes.push(typingTag(positionOf(el), list));
+    }
     elementLayer.replaceChildren(...nodes);
 
     // Conectores: una línea entre los centros de sus extremos (no son seleccionables)

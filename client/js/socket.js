@@ -171,6 +171,8 @@ export const createSocketClient = ({
       case 'state': return callbacks.onState(msg);
       case 'presence': return callbacks.onPresence(msg.users);
       case 'cursor': return callbacks.onCursor(msg);
+      // Escritura temporal: los clientes anteriores no lo conocen y lo ignoran (default)
+      case 'typing': return callbacks.onTyping?.(msg);
       case 'error': return onErrorMsg(msg.error);
       default: return;
     }
@@ -234,6 +236,10 @@ export const createSocketClient = ({
     sendOp: (operation) => joined && send({ type: 'op', operation }),
     sendResync: (requestId, pendingOpIds) => joined && send({ type: 'resync', requestId, pendingOpIds }),
     sendCursor: (x, y) => joined && send({ type: 'cursor', x, y }),
+    // { noteId, text } al escribir, o { noteId: null } al dejar de escribir
+    sendTyping: (noteId, text) => joined && send(noteId === null
+      ? { type: 'typing', noteId: null }
+      : { type: 'typing', noteId, text }),
     get joined() { return joined; },
   };
 };
